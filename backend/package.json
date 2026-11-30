@@ -1,0 +1,17 @@
+{
+  "name": "abadeus-sgec-backend",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node --watch src/server.js",
+    "start": "node src/server.js"
+  },
+  "dependencies": {
+    "@fastify/cors": "^11.3.1",
+    "@supabase/supabase-js": "^2.118.0",
+    "dotenv": "^16.6.1",
+    "fastify": "^5.12.7",
+    "pg": "^8.23.1"
+  }
+}

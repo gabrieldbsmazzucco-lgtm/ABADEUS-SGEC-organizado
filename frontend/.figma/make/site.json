@@ -1,0 +1,10 @@
+{
+  "description": "Manage coworking space reservations, meeting rooms, and labs with an intuitive dashboard, detailed catalogs, and efficient booking features for users and administrators.",
+  "robots": {
+    "index": false
+  },
+  "accessibility": {
+    "addBypassLinks": false,
+    "ignoreReducedMotion": false
+  }
+}
