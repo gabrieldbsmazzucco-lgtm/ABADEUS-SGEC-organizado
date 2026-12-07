@@ -5065,6 +5065,15 @@ function GerenciarUsuarios({
   const [mensagem, setMensagem] = useState("");
   const [carregando, setCarregando] = useState(true);
   const [ocupado, setOcupado] = useState(false);
+  const [usuarioEditando, setUsuarioEditando] = useState<UsuarioSGEC | null>(
+    null,
+  );
+
+  const [formEdicao, setFormEdicao] = useState({
+    nome: "",
+    email: "",
+    perfil: "SOLICITANTE" as Perfil,
+  });
   async function atualizar() {
     setCarregando(true);
     try {
@@ -5110,6 +5119,81 @@ function GerenciarUsuarios({
       setOcupado(false);
     }
   }
+
+  function abrirEdicao(usuario: UsuarioSGEC) {
+    setUsuarioEditando(usuario);
+
+    setFormEdicao({
+      nome: usuario.nome,
+      email: usuario.email,
+      perfil: usuario.perfil,
+    });
+
+    setErro("");
+    setMensagem("");
+  }
+
+  async function salvarEdicao() {
+    if (!usuarioEditando) return;
+
+    setOcupado(true);
+    setErro("");
+    setMensagem("");
+
+    try {
+      await apiPerfis(token, `/usuarios/${usuarioEditando.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          nome: formEdicao.nome.trim(),
+          email: formEdicao.email.trim().toLowerCase(),
+          perfil: formEdicao.perfil,
+        }),
+      });
+
+      setMensagem("Usuário atualizado com sucesso.");
+      setUsuarioEditando(null);
+
+      await atualizar();
+    } catch (erro) {
+      setErro(
+        erro instanceof Error
+          ? erro.message
+          : "Não foi possível editar o usuário.",
+      );
+    } finally {
+      setOcupado(false);
+    }
+  }
+
+  async function alterarStatus(usuarioId: number, ativo: boolean) {
+    setOcupado(true);
+    setErro("");
+    setMensagem("");
+
+    try {
+      await apiPerfis(token, `/usuarios/${usuarioId}/status`, {
+        method: "PATCH",
+        body: JSON.stringify({ ativo }),
+      });
+
+      setMensagem(
+        ativo
+          ? "Usuário ativado com sucesso."
+          : "Usuário desativado com sucesso.",
+      );
+
+      await atualizar();
+    } catch (erro) {
+      setErro(
+        erro instanceof Error
+          ? erro.message
+          : "Não foi possível alterar o status do usuário.",
+      );
+    } finally {
+      setOcupado(false);
+    }
+  }
+
   async function alterarPerfil(id: number, perfil: Perfil) {
     const alvo = usuarios.find((u) => u.id === id);
     if (!alvo || alvo.perfil === perfil) return;
@@ -5244,7 +5328,7 @@ function GerenciarUsuarios({
                     <th>Nome</th>
                     <th>E-mail</th>
                     <th>Situação</th>
-                    <th>Perfil</th>
+                    <th style={{ width: 1, whiteSpace: "nowrap" }}>Perfil</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -5257,21 +5341,45 @@ function GerenciarUsuarios({
                       <td>{u.email}</td>
                       <td>{u.ativo ? "Ativo" : "Inativo"}</td>
                       <td>
-                        <select
-                          aria-label={`Perfil de ${u.nome}`}
-                          value={u.perfil}
-                          disabled={
-                            ocupado || !u.ativo || u.id === usuarioAtual.id
-                          }
-                          onChange={(e) =>
-                            void alterarPerfil(u.id, e.target.value as Perfil)
-                          }
-                        >
-                          <option value="SOLICITANTE">Solicitante</option>
-                          <option value="GESTOR">Gestor</option>
-                          <option value="RECEPCAO">Recepção</option>
-                          <option value="ADMIN">Administrador</option>
-                        </select>
+                        <div className="perfil-acoes">
+                          <select
+                            aria-label={`Perfil de ${u.nome}`}
+                            value={u.perfil}
+                            disabled={
+                              ocupado || !u.ativo || u.id === usuarioAtual.id
+                            }
+                            onChange={(e) =>
+                              void alterarPerfil(u.id, e.target.value as Perfil)
+                            }
+                          >
+                            <option value="SOLICITANTE">Solicitante</option>
+                            <option value="GESTOR">Gestor</option>
+                            <option value="RECEPCAO">Recepção</option>
+                            <option value="ADMIN">Administrador</option>
+                          </select>
+
+                          <div className="acoes-usuario">
+                            <button
+                              type="button"
+                              className="botao-editar"
+                              disabled={ocupado || !u.ativo}
+                              onClick={() => abrirEdicao(u)}
+                            >
+                              Editar
+                            </button>
+
+                            <button
+                              type="button"
+                              className={
+                                u.ativo ? "botao-desativar" : "botao-ativar"
+                              }
+                              disabled={ocupado || u.id === usuarioAtual.id}
+                              onClick={() => void alterarStatus(u.id, !u.ativo)}
+                            >
+                              {u.ativo ? "Desativar" : "Ativar"}
+                            </button>
+                          </div>
+                        </div>
                       </td>
                     </tr>
                   ))}
@@ -5279,6 +5387,78 @@ function GerenciarUsuarios({
               </table>
             </div>
           </section>
+
+          {usuarioEditando && (
+            <div className="modal-overlay">
+              <div className="modal">
+                <h2>Editar usuário</h2>
+
+                <label>
+                  Nome
+                  <input
+                    type="text"
+                    value={formEdicao.nome}
+                    onChange={(e) =>
+                      setFormEdicao({
+                        ...formEdicao,
+                        nome: e.target.value,
+                      })
+                    }
+                  />
+                </label>
+
+                <label>
+                  E-mail
+                  <input
+                    type="email"
+                    value={formEdicao.email}
+                    onChange={(e) =>
+                      setFormEdicao({
+                        ...formEdicao,
+                        email: e.target.value,
+                      })
+                    }
+                  />
+                </label>
+
+                <label>
+                  Perfil
+                  <select
+                    value={formEdicao.perfil}
+                    onChange={(e) =>
+                      setFormEdicao({
+                        ...formEdicao,
+                        perfil: e.target.value as Perfil,
+                      })
+                    }
+                  >
+                    <option value="SOLICITANTE">Solicitante</option>
+                    <option value="GESTOR">Gestor</option>
+                    <option value="RECEPCAO">Recepção</option>
+                    <option value="ADMIN">Administrador</option>
+                  </select>
+                </label>
+
+                <div>
+                  <button
+                    type="button"
+                    disabled={ocupado}
+                    onClick={() => void salvarEdicao()}
+                  >
+                    Salvar alterações
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={ocupado}
+                    onClick={() => setUsuarioEditando(null)}
+                  >
+                    Cancelar
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
         </>
       )}
     </>

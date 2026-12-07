@@ -1,4 +1,5 @@
 import { pool } from "../config/database.js";
+import { supabaseAdmin } from "../config/supabase.js";
 
 export async function solicitarPerfil(usuarioId, perfilSolicitado) {
   const resultado = await pool.query(
@@ -230,4 +231,160 @@ export async function listarUsuarios() {
   `);
 
   return resultado.rows;
+}
+
+export async function editarUsuario(usuarioId, dados, adminId) {
+  const { nome, email, perfil } = dados;
+  const client = await pool.connect();
+
+  try {
+    await client.query("BEGIN");
+
+    const consulta = await client.query(
+      `
+      SELECT id, nome, email, perfil, ativo, auth_user_id
+      FROM sgec.usuario
+      WHERE id = $1
+      FOR UPDATE
+      `,
+      [usuarioId],
+    );
+
+    const usuario = consulta.rows[0];
+
+    if (!usuario) {
+      await client.query("ROLLBACK");
+      return { erro: "Usuário não encontrado.", codigo: 404 };
+    }
+
+    if (!usuario.ativo) {
+      await client.query("ROLLBACK");
+      return { erro: "Usuário desativado.", codigo: 409 };
+    }
+
+    if (
+      Number(usuarioId) === Number(adminId) &&
+      perfil !== undefined &&
+      perfil !== "ADMIN"
+    ) {
+      await client.query("ROLLBACK");
+      return {
+        erro: "Você não pode remover seu próprio perfil de administrador.",
+        codigo: 403,
+      };
+    }
+
+    if (email !== undefined && email !== usuario.email) {
+      if (!supabaseAdmin) {
+        await client.query("ROLLBACK");
+        return {
+          erro: "Configuração administrativa do Supabase não encontrada.",
+          codigo: 500,
+        };
+      }
+
+      if (!usuario.auth_user_id) {
+        await client.query("ROLLBACK");
+        return {
+          erro: "Usuário sem vínculo com o Supabase Auth.",
+          codigo: 409,
+        };
+      }
+
+      const { error } = await supabaseAdmin.auth.admin.updateUserById(
+        usuario.auth_user_id,
+        { email },
+      );
+
+      if (error) {
+        await client.query("ROLLBACK");
+        return {
+          erro: "Não foi possível atualizar o e-mail no Supabase.",
+          codigo: 400,
+        };
+      }
+    }
+
+    const atualizacao = await client.query(
+      `
+      UPDATE sgec.usuario
+      SET
+        nome = COALESCE($1, nome),
+        email = COALESCE($2, email),
+        perfil = COALESCE($3, perfil)
+      WHERE id = $4
+      RETURNING id, nome, email, perfil, empresa_id, ativo
+      `,
+      [nome ?? null, email ?? null, perfil ?? null, usuarioId],
+    );
+
+    await client.query("COMMIT");
+
+    return { usuario: atualizacao.rows[0] };
+  } catch (erro) {
+    await client.query("ROLLBACK");
+
+    if (erro.code === "23505") {
+      return {
+        erro: "Esse e-mail já está cadastrado.",
+        codigo: 409,
+      };
+    }
+
+    throw erro;
+  } finally {
+    client.release();
+  }
+}
+
+export async function alterarStatusUsuario(usuarioId, ativo, adminId) {
+  const client = await pool.connect();
+
+  try {
+    await client.query("BEGIN");
+
+    const consulta = await client.query(
+      `
+      SELECT id, ativo
+      FROM sgec.usuario
+      WHERE id = $1
+      FOR UPDATE
+      `,
+      [usuarioId],
+    );
+
+    const usuario = consulta.rows[0];
+
+    if (!usuario) {
+      await client.query("ROLLBACK");
+      return { erro: "Usuário não encontrado.", codigo: 404 };
+    }
+
+    if (Number(usuarioId) === Number(adminId) && ativo === false) {
+      await client.query("ROLLBACK");
+      return {
+        erro: "Você não pode desativar sua própria conta.",
+        codigo: 403,
+      };
+    }
+
+    const resultado = await client.query(
+      `
+      UPDATE sgec.usuario
+      SET ativo = $1
+      WHERE id = $2
+      RETURNING id, nome, email, perfil, empresa_id, ativo
+      `,
+      [ativo, usuarioId],
+    );
+
+    await client.query("COMMIT");
+
+    return { usuario: resultado.rows[0] };
+  } catch (erro) {
+    await client.query("ROLLBACK");
+    throw erro;
+  } finally {
+    client.release();
+  }
 }
