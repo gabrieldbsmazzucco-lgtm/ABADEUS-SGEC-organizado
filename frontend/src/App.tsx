@@ -3178,6 +3178,8 @@ function ModalAcaoSGEC({
 }) {
   const valido =
     !pedirMotivo || (motivo.trim().length >= 3 && motivo.trim().length <= 500);
+
+  const [mostrarErro, setMostrarErro] = useState(false);
   useEffect(() => {
     const aoTeclar = (evento: KeyboardEvent) => {
       if (evento.key === "Escape" && !processando) fechar();
@@ -3290,6 +3292,18 @@ function ModalAcaoSGEC({
             >
               {motivo.trim().length}/500 caracteres (mínimo 3)
             </small>
+            {mostrarErro && !valido && (
+              <p
+                role="alert"
+                style={{
+                  color: "#b42318",
+                  fontSize: 13,
+                  margin: "8px 0 0",
+                }}
+              >
+                Atenção! Informe uma justificativa com pelo menos 3 caracteres.
+              </p>
+            )}
           </label>
         )}
         <div
@@ -3311,8 +3325,15 @@ function ModalAcaoSGEC({
           <button
             type="button"
             className={`btn ${perigoso ? "btn-danger" : "btn-primary"}`}
-            disabled={processando || !valido}
-            onClick={confirmar}
+            disabled={processando}
+            onClick={() => {
+              if (!valido) {
+                setMostrarErro(true);
+                return;
+              }
+
+              confirmar();
+            }}
             style={
               perigoso
                 ? {
@@ -4216,7 +4237,9 @@ function Approvals({ token }: { token: string }) {
   async function confirmarDecisao() {
     if (!decisao || salvando) return;
     if (!justificativa.trim()) {
-      setErro("Informe uma justificativa para registrar a decisão.");
+      setErro(
+        "Atenção! Você precisa informar uma justificativa antes de confirmar a decisão.",
+      );
       return;
     }
     setSalvando(true);
@@ -4470,7 +4493,7 @@ function Approvals({ token }: { token: string }) {
               </button>
               <button
                 className="btn btn-primary"
-                disabled={salvando || !justificativa.trim()}
+                disabled={salvando}
                 onClick={() => void confirmarDecisao()}
               >
                 {salvando ? "Salvando..." : "Confirmar decisão"}
@@ -5376,7 +5399,17 @@ function ControleRecepcao({
     const titulo =
       tipo === "ausencia" ? "não comparecimento" : "cancelamento informado";
     const justificativa = motivoOcorrencia.trim();
-    if (justificativa.length < 3 || justificativa.length > 500) return;
+    if (justificativa.length < 3) {
+      setErro(
+        "Atenção! Informe uma justificativa com pelo menos 3 caracteres antes de confirmar o cancelamento.",
+      );
+      return;
+    }
+
+    if (justificativa.length > 500) {
+      setErro("A justificativa não pode ultrapassar 500 caracteres.");
+      return;
+    }
     setProcessando(id);
     setErro("");
     setMensagem("");

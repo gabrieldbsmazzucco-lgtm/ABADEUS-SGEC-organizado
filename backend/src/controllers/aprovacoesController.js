@@ -52,6 +52,7 @@ async function executarDecisao(request, reply, decisao) {
   }
 
   const operadorId = request.usuario?.id;
+  const perfilOperador = request.usuario?.perfil;
 
   if (!operadorId) {
     return reply.code(401).send({
@@ -64,6 +65,7 @@ async function executarDecisao(request, reply, decisao) {
     const resultado = await decidirReserva(
       id,
       operadorId,
+      perfilOperador,
       decisao,
       justificativa.trim(),
     );

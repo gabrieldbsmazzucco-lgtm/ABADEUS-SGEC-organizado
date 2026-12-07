@@ -41,6 +41,7 @@ async function falhar(client, codigo, mensagem) {
 export async function decidirReserva(
   reservaId,
   operadorId,
+  perfilOperador,
   decisao,
   justificativa,
 ) {
@@ -139,8 +140,11 @@ export async function decidirReserva(
       return await falhar(client, 404, "Reserva não encontrada.");
     }
 
-    // Impede que alguém analise a própria reserva.
-    if (String(reserva.solicitante_id) === String(operadorId)) {
+    // Impede que o GESTOR analise a própria reserva.
+    if (
+      perfilOperador === "GESTOR" &&
+      String(reserva.solicitante_id) === String(operadorId)
+    ) {
       return await falhar(
         client,
         403,
