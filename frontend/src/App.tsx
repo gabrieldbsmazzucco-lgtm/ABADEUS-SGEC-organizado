@@ -79,6 +79,7 @@ type Screen =
   | "detalhes"
   | "agenda"
   | "reservar"
+  | "reservar-recepcao"
   | "agendamentos"
   | "gerenciar"
   | "aprovacoes"
@@ -443,8 +444,8 @@ function RedefinirSenha({ onConcluir }: { onConcluir: () => void }) {
     e.preventDefault();
     setErro("");
 
-    if (senha.length < 12) {
-      setErro("A senha deve ter pelo menos 12 caracteres.");
+    if (senha.length < 6) {
+      setErro("A senha deve ter pelo menos 6 caracteres.");
       return;
     }
 
@@ -517,7 +518,7 @@ function RedefinirSenha({ onConcluir }: { onConcluir: () => void }) {
                 value={senha}
                 onChange={(e) => setSenha(e.target.value)}
                 placeholder="Digite a nova senha"
-                minLength={12}
+                minLength={6}
                 required
               />
               <button
@@ -537,7 +538,7 @@ function RedefinirSenha({ onConcluir }: { onConcluir: () => void }) {
               value={confirmarSenha}
               onChange={(e) => setConfirmarSenha(e.target.value)}
               placeholder="Repita a nova senha"
-              minLength={12}
+              minLength={6}
               required
             />
           </label>
@@ -878,6 +879,7 @@ const navAdmin: { id: Screen; label: string; icon: IconName }[] = [
   { id: "dashboard", label: "Visão geral", icon: "grid" },
   { id: "espacos", label: "Catálogo de espaços", icon: "building" },
   { id: "agenda", label: "Agenda", icon: "calendar" },
+  { id: "reservar", label: "Nova reserva", icon: "plus" },
   { id: "agendamentos", label: "Meus agendamentos", icon: "clipboard" },
   { id: "aprovacoes", label: "Aprovações", icon: "check" },
   { id: "gerenciar", label: "Gerenciar espaços", icon: "settings" },
@@ -889,15 +891,22 @@ const navUser: { id: Screen; label: string; icon: IconName }[] = [
   { id: "dashboard", label: "Início", icon: "grid" },
   { id: "espacos", label: "Explorar espaços", icon: "building" },
   { id: "agenda", label: "Agenda", icon: "calendar" },
+  { id: "reservar", label: "Nova reserva", icon: "plus" },
   { id: "agendamentos", label: "Meus agendamentos", icon: "clipboard" },
   { id: "meu-perfil", label: "Minha função", icon: "shield" },
 ];
 
 const navRecepcao: { id: Screen; label: string; icon: IconName }[] = [
   { id: "recepcao", label: "Controle de ocupação", icon: "check" },
+  {
+    id: "reservar-recepcao",
+    label: "Nova reserva para terceiro",
+    icon: "plus",
+  },
   { id: "dashboard", label: "Início", icon: "grid" },
   { id: "espacos", label: "Catálogo de espaços", icon: "building" },
   { id: "agenda", label: "Agenda", icon: "calendar" },
+  { id: "agendamentos", label: "Meus agendamentos", icon: "calendar" },
 ];
 
 // ============================================================================
@@ -906,12 +915,26 @@ const navRecepcao: { id: Screen; label: string; icon: IconName }[] = [
 
 function podeAcessarTela(perfil: Perfil, tela: Screen): boolean {
   if (tela === "usuarios") return perfil === "ADMIN";
+
   if (tela === "recepcao")
     return ["ADMIN", "GESTOR", "RECEPCAO"].includes(perfil);
+
   if (tela === "meu-perfil") return perfil === "SOLICITANTE";
+
+  // Somente a RECEPCAO pode criar reservas para terceiros.
+  if (tela === "reservar-recepcao") return perfil === "RECEPCAO";
+
   if (perfil === "ADMIN" || perfil === "GESTOR") return true;
+
   if (perfil === "RECEPCAO")
-    return ["dashboard", "espacos", "detalhes", "agenda"].includes(tela);
+    return [
+      "dashboard",
+      "espacos",
+      "detalhes",
+      "agenda",
+      "agendamentos",
+    ].includes(tela);
+
   return !["gerenciar", "aprovacoes", "relatorios", "usuarios"].includes(tela);
 }
 
@@ -1090,7 +1113,9 @@ function Shell({
       : role === "admin"
         ? usuario.perfil === "ADMIN"
           ? navAdmin
-          : navAdmin.filter((item) => item.id !== "usuarios")
+          : navAdmin.filter(
+              (item) => item.id !== "usuarios" && item.id !== "recepcao",
+            )
         : navUser;
   return (
     <div className="app-shell">
@@ -2309,7 +2334,15 @@ function dataHoraSaoPaulo(iso: string): string {
     .replace(" ", "T");
 }
 
-function Agenda({ go, token }: { go: (s: Screen) => void; token: string }) {
+function Agenda({
+  go,
+  token,
+  perfil,
+}: {
+  go: (s: Screen) => void;
+  token: string;
+  perfil: Perfil;
+}) {
   const [referencia, setReferencia] = useState(() => new Date());
   const [visualizacao, setVisualizacao] = useState<"semana" | "dia">("semana");
   const [espacoId, setEspacoId] = useState("");
@@ -2387,7 +2420,12 @@ function Agenda({ go, token }: { go: (s: Screen) => void; token: string }) {
         title="Agenda e disponibilidade"
         text="Consulte reservas reais e horários disponíveis dos espaços."
         actions={
-          <Button icon="plus" onClick={() => go("reservar")}>
+          <Button
+            icon="plus"
+            onClick={() =>
+              go(perfil === "RECEPCAO" ? "reservar-recepcao" : "reservar")
+            }
+          >
             Nova reserva
           </Button>
         }
@@ -2684,7 +2722,11 @@ function Agenda({ go, token }: { go: (s: Screen) => void; token: string }) {
         <span>
           <i className="selected-dot"></i>Selecionado
         </span>
-        <Button onClick={() => go("reservar")}>
+        <Button
+          onClick={() =>
+            go(perfil === "RECEPCAO" ? "reservar-recepcao" : "reservar")
+          }
+        >
           Continuar para solicitação
         </Button>
       </div>
@@ -2726,10 +2768,12 @@ function Reserve({
   go,
   token,
   espacoInicialId,
+  modoRecepcao = false,
 }: {
   go: (s: Screen) => void;
   token: string;
   espacoInicialId?: string;
+  modoRecepcao?: boolean;
 }) {
   const [espacos, setEspacos] = useState<EspacoSGEC[]>([]);
   const [recursos, setRecursos] = useState<RecursoReserva[]>([]);
@@ -2750,6 +2794,10 @@ function Reserve({
   const [enviando, setEnviando] = useState(false);
   const [erro, setErro] = useState("");
   const [protocolo, setProtocolo] = useState("");
+  const [nomeExterno, setNomeExterno] = useState("");
+  const [telefoneExterno, setTelefoneExterno] = useState("");
+  const [emailExterno, setEmailExterno] = useState("");
+  const [instituicaoExterna, setInstituicaoExterna] = useState("");
 
   useEffect(() => {
     let ativo = true;
@@ -2810,6 +2858,22 @@ function Reserve({
 
   async function enviar() {
     setErro("");
+    if (modoRecepcao) {
+      if (!nomeExterno.trim()) {
+        return setErro("Informe o nome completo da pessoa solicitante.");
+      }
+
+      if (!telefoneExterno.trim()) {
+        return setErro("Informe o telefone da pessoa solicitante.");
+      }
+
+      if (
+        emailExterno.trim() &&
+        !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailExterno.trim())
+      ) {
+        return setErro("Informe um e-mail válido.");
+      }
+    }
     if (!espaco) return setErro("Selecione um espaço ativo.");
     if (!data || inicio >= fim) return setErro("Confira a data e os horários.");
     if (participantes < 1 || participantes > espaco.capacidade)
@@ -2915,6 +2979,63 @@ function Reserve({
               </div>
             </div>
             <div className="form-grid">
+              {modoRecepcao && (
+                <>
+                  <div className="full">
+                    <h3>Dados da pessoa solicitante</h3>
+                    <p>
+                      Informe os dados da pessoa que entrou em contato com a
+                      recepção.
+                    </p>
+                  </div>
+
+                  <label className="full">
+                    Nome completo *
+                    <input
+                      type="text"
+                      value={nomeExterno}
+                      onChange={(e) => setNomeExterno(e.target.value)}
+                      placeholder="Nome completo da pessoa"
+                      maxLength={150}
+                      required
+                    />
+                  </label>
+
+                  <label>
+                    Telefone *
+                    <input
+                      type="tel"
+                      value={telefoneExterno}
+                      onChange={(e) => setTelefoneExterno(e.target.value)}
+                      placeholder="(00) 00000-0000"
+                      maxLength={30}
+                      required
+                    />
+                  </label>
+
+                  <label>
+                    E-mail (opcional)
+                    <input
+                      type="email"
+                      value={emailExterno}
+                      onChange={(e) => setEmailExterno(e.target.value)}
+                      placeholder="email@exemplo.com"
+                      maxLength={150}
+                    />
+                  </label>
+
+                  <label className="full">
+                    Empresa ou instituição (opcional)
+                    <input
+                      type="text"
+                      value={instituicaoExterna}
+                      onChange={(e) => setInstituicaoExterna(e.target.value)}
+                      placeholder="Nome da empresa ou instituição"
+                      maxLength={150}
+                    />
+                  </label>
+                </>
+              )}
               <label className="full">
                 Espaço selecionado
                 <select
@@ -6220,7 +6341,13 @@ export default function App() {
       />
     );
   else if (telaAtual === "agenda")
-    content = <Agenda go={navegar} token={session.access_token} />;
+    content = (
+      <Agenda
+        go={navegar}
+        token={session.access_token}
+        perfil={usuario.perfil}
+      />
+    );
   else if (telaAtual === "reservar")
     content = (
       <Reserve
@@ -6230,6 +6357,10 @@ export default function App() {
           espacoSelecionado ? String(espacoSelecionado.id) : undefined
         }
       />
+    );
+  else if (telaAtual === "reservar-recepcao")
+    content = (
+      <Reserve go={navegar} token={session.access_token} modoRecepcao={true} />
     );
   else if (telaAtual === "agendamentos")
     content = <MyBookings go={navegar} token={session.access_token} />;

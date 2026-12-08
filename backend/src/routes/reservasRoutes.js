@@ -2,6 +2,7 @@ import { autenticar } from "../middlewares/autenticar.js";
 
 import {
   criarReservaController,
+  criarReservaRecepcaoController,
   opcoesReservaController,
   minhasReservasController,
   cancelarReservaController,
@@ -20,7 +21,15 @@ export async function reservasRoutes(app) {
     minhasReservasController,
   );
 
+  // Cadastro normal de reservas.
   app.post("/reservas", { preHandler: [autenticar] }, criarReservaController);
+
+  // Cadastro de reserva para pessoa externa pela Recepção.
+  app.post(
+    "/reservas/recepcao",
+    { preHandler: [autenticar] },
+    criarReservaRecepcaoController,
+  );
 
   app.patch(
     "/reservas/:id/cancelar",

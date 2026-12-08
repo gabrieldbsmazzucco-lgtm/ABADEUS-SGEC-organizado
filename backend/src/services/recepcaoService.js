@@ -13,7 +13,7 @@ export async function listarReservasRecepcao() {
       r.decidido_em,
 
       e.nome AS espaco,
-      u.nome AS solicitante,
+      COALESCE(u.nome, se.nome) AS solicitante,
 
       c.entrada_em,
       c.saida_em,
@@ -31,8 +31,11 @@ export async function listarReservasRecepcao() {
     JOIN sgec.espaco e
       ON e.id = r.espaco_id
 
-    JOIN sgec.usuario u
+    LEFT JOIN sgec.usuario u
       ON u.id = r.solicitante_id
+
+    LEFT JOIN sgec.solicitante_externo se
+      ON se.id = r.solicitante_externo_id
 
     LEFT JOIN sgec.reserva_checkin c
       ON c.reserva_id = r.id

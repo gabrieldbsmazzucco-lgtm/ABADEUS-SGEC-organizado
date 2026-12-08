@@ -53,10 +53,12 @@ export async function obterResumoDashboard() {
   const { rows: pendentes } = await pool.query(`
     SELECT r.id, r.inicio, r.fim, r.status,
            r.participantes, e.id AS espaco_id, e.nome AS espaco,
-           u.nome AS solicitante
+           COALESCE(u.nome, se.nome) AS solicitante
     FROM sgec.reserva r
     JOIN sgec.espaco e ON e.id = r.espaco_id
-    JOIN sgec.usuario u ON u.id = r.solicitante_id
+    LEFT JOIN sgec.usuario u ON u.id = r.solicitante_id
+    LEFT JOIN sgec.solicitante_externo se
+      ON se.id = r.solicitante_externo_id
     WHERE r.status = 'PENDENTE'
     ORDER BY r.criado_em ASC, r.id ASC
     LIMIT 20
@@ -72,10 +74,12 @@ export async function obterResumoDashboard() {
     )
     SELECT r.id, r.inicio, r.fim, r.status,
            r.participantes, e.id AS espaco_id, e.nome AS espaco,
-           u.nome AS solicitante
+           COALESCE(u.nome, se.nome) AS solicitante
     FROM sgec.reserva r
     JOIN sgec.espaco e ON e.id = r.espaco_id
-    JOIN sgec.usuario u ON u.id = r.solicitante_id
+    LEFT JOIN sgec.usuario u ON u.id = r.solicitante_id
+    LEFT JOIN sgec.solicitante_externo se
+      ON se.id = r.solicitante_externo_id
     CROSS JOIN horario h
     WHERE r.status = 'APROVADA'
       AND r.inicio < h.fim_dia

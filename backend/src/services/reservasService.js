@@ -75,6 +75,30 @@ function dadosReservaValidos(dados) {
   return true;
 }
 
+// Valida os dados da pessoa que não possui conta no sistema.
+function dadosSolicitanteExternoValidos(dados) {
+  if (!dados || typeof dados !== "object") {
+    return false;
+  }
+
+  const nome = dados.nome?.trim();
+  const telefone = dados.telefone?.trim();
+  const email = dados.email?.trim() || null;
+  const instituicao = dados.instituicao?.trim() || null;
+
+  return (
+    typeof nome === "string" &&
+    nome.length >= 2 &&
+    nome.length <= 200 &&
+    typeof telefone === "string" &&
+    telefone.length >= 8 &&
+    telefone.length <= 30 &&
+    (!email ||
+      (email.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) &&
+    (!instituicao || instituicao.length <= 200)
+  );
+}
+
 // Opções disponíveis no formulário de reserva.
 export async function obterOpcoesReserva() {
   const [espacos, recursos, termos, recursosEspaco] = await Promise.all([
@@ -226,8 +250,12 @@ async function validarRecursosReserva(client, espacoId, recursos, inicio, fim) {
   return null;
 }
 
-// Cria uma reserva e registra os recursos solicitados.
-export async function criarReserva(dados, usuarioId) {
+// Cria uma reserva com validações compartilhadas.
+async function criarReservaInterna(
+  dados,
+  usuarioId,
+  solicitanteExterno = null,
+) {
   if (!dadosReservaValidos(dados)) {
     return {
       codigo: 400,
@@ -420,6 +448,34 @@ export async function criarReserva(dados, usuarioId) {
       );
     }
 
+    // Cadastra a pessoa externa, quando necessário.
+    let solicitanteExternoId = null;
+
+    if (solicitanteExterno) {
+      const { rows: solicitantes } = await client.query(
+        `
+        INSERT INTO sgec.solicitante_externo (
+          nome,
+          telefone,
+          email,
+          instituicao,
+          criado_por
+        )
+        VALUES ($1, $2, $3, $4, $5)
+        RETURNING id
+        `,
+        [
+          solicitanteExterno.nome,
+          solicitanteExterno.telefone,
+          solicitanteExterno.email,
+          solicitanteExterno.instituicao,
+          usuarioId,
+        ],
+      );
+
+      solicitanteExternoId = solicitantes[0].id;
+    }
+
     // Registra a reserva como pendente.
     const { rows: reservas } = await client.query(
       `
@@ -428,6 +484,7 @@ export async function criarReserva(dados, usuarioId) {
         atualizado_por,
         espaco_id,
         solicitante_id,
+        solicitante_externo_id,
         inicio,
         fim,
         participantes,
@@ -438,10 +495,10 @@ export async function criarReserva(dados, usuarioId) {
         termo_aceito_em
       )
       VALUES (
-        $1, $1, $2, $1, $3, $4, $5, $6,
-        'PENDENTE', $7, $8,
+        $1, $1, $2, $3, $4, $5, $6, $7, $8,
+        'PENDENTE', $9, $10,
         CASE
-          WHEN $8::bigint IS NULL THEN NULL
+          WHEN $10::bigint IS NULL THEN NULL
           ELSE NOW()
         END
       )
@@ -454,6 +511,8 @@ export async function criarReserva(dados, usuarioId) {
       [
         usuarioId,
         dados.espaco_id,
+        solicitanteExterno ? null : usuarioId,
+        solicitanteExternoId,
         inicio,
         fim,
         dados.participantes,
@@ -487,7 +546,7 @@ export async function criarReserva(dados, usuarioId) {
       {
         reservaId: reserva.id,
         titulo: "Nova solicitação de reserva",
-        mensagem: `A reserva #${reserva.id} ` + "está aguardando aprovação.",
+        mensagem: `A reserva #${reserva.id} está aguardando aprovação.`,
         tipo: "INFO",
         excluirUsuarioId: usuarioId,
       },
@@ -508,8 +567,34 @@ export async function criarReserva(dados, usuarioId) {
   }
 }
 
+// Criação normal: mantém o comportamento atual.
+export async function criarReserva(dados, usuarioId) {
+  return criarReservaInterna(dados, usuarioId);
+}
+
+// Criação exclusiva para reservas feitas pela Recepção.
+export async function criarReservaRecepcao(
+  dados,
+  usuarioId,
+  solicitanteExterno,
+) {
+  if (!dadosSolicitanteExternoValidos(solicitanteExterno)) {
+    return {
+      codigo: 400,
+      mensagem: "Os dados da pessoa solicitante são inválidos.",
+    };
+  }
+
+  return criarReservaInterna(dados, usuarioId, {
+    nome: solicitanteExterno.nome.trim(),
+    telefone: solicitanteExterno.telefone.trim(),
+    email: solicitanteExterno.email?.trim() || null,
+    instituicao: solicitanteExterno.instituicao?.trim() || null,
+  });
+}
+
 // Lista os agendamentos do usuário autenticado.
-export async function listarMinhasReservas(usuarioId) {
+export async function listarMinhasReservas(usuarioId, perfil) {
   const { rows } = await pool.query(
     `
     SELECT
@@ -521,24 +606,37 @@ export async function listarMinhasReservas(usuarioId) {
       r.status,
       r.justificativa,
       e.nome AS espaco,
-      e.tipo AS tipo_espaco
+      e.tipo AS tipo_espaco,
+      se.nome AS solicitante_externo,
+      se.telefone AS telefone_solicitante_externo,
+      se.instituicao AS instituicao_solicitante_externo
     FROM sgec.reserva r
     JOIN sgec.espaco e
       ON e.id = r.espaco_id
-    WHERE r.solicitante_id = $1
+    LEFT JOIN sgec.solicitante_externo se
+      ON se.id = r.solicitante_externo_id
+    WHERE
+      r.solicitante_id = $1
+      OR (
+        $2 = 'RECEPCAO'
+        AND r.solicitante_externo_id IS NOT NULL
+        AND r.criado_por = $1
+      )
     ORDER BY r.inicio DESC, r.id DESC
     `,
-    [usuarioId],
+    [usuarioId, perfil],
   );
 
   return rows;
 }
 
-// Cancela uma reserva futura do próprio usuário.
+// Cancela uma reserva futura do próprio usuário
+// ou uma reserva externa cadastrada pela Recepção.
 export async function cancelarMinhaReserva(
   reservaId,
   usuarioId,
   justificativa,
+  perfil,
 ) {
   const client = await pool.connect();
 
@@ -554,9 +652,16 @@ export async function cancelarMinhaReserva(
         inicio
       FROM sgec.reserva
       WHERE id = $1
-        AND solicitante_id = $2
+        AND (
+          solicitante_id = $2
+          OR (
+            $3 = 'RECEPCAO'
+            AND solicitante_externo_id IS NOT NULL
+            AND criado_por = $2
+          )
+        )
       `,
-      [reservaId, usuarioId],
+      [reservaId, usuarioId, perfil],
     );
 
     const reserva = reservas[0];
@@ -591,7 +696,14 @@ export async function cancelarMinhaReserva(
         atualizado_por = $2,
         atualizado_em = NOW()
       WHERE id = $1
-        AND solicitante_id = $2
+        AND (
+          solicitante_id = $2
+          OR (
+            $4 = 'RECEPCAO'
+            AND solicitante_externo_id IS NOT NULL
+            AND criado_por = $2
+          )
+        )
         AND status IN ('PENDENTE', 'APROVADA')
         AND inicio > NOW()
       RETURNING
@@ -599,7 +711,7 @@ export async function cancelarMinhaReserva(
         status,
         inicio
       `,
-      [reservaId, usuarioId, justificativa],
+      [reservaId, usuarioId, justificativa, perfil],
     );
 
     if (!atualizadas.length) {
@@ -627,7 +739,7 @@ export async function cancelarMinhaReserva(
         usuarioId,
         reservaId,
         titulo: "Cancelamento confirmado",
-        mensagem: `Sua reserva #${reservaId} ` + "foi cancelada com sucesso.",
+        mensagem: `A reserva #${reservaId} foi cancelada com sucesso.`,
         tipo: "INFO",
       },
       client,

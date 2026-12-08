@@ -41,15 +41,18 @@ export async function consultarAgenda(
         r.status,
         r.participantes,
         r.buffer_minutos,
-        u.nome AS solicitante
+        COALESCE(u.nome, se.nome) AS solicitante
 
       FROM sgec.reserva r
 
       JOIN sgec.espaco e
         ON e.id = r.espaco_id
 
-      JOIN sgec.usuario u
+      LEFT JOIN sgec.usuario u
         ON u.id = r.solicitante_id
+
+      LEFT JOIN sgec.solicitante_externo se
+        ON se.id = r.solicitante_externo_id
 
       CROSS JOIN periodo p
 

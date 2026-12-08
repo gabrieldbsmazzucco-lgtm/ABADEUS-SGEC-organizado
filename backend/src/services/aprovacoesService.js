@@ -7,6 +7,7 @@ export async function listarAprovacoesPendentes() {
       r.id,
       r.espaco_id,
       r.solicitante_id,
+      r.solicitante_externo_id,
       r.inicio,
       r.fim,
       r.participantes,
@@ -18,10 +19,12 @@ export async function listarAprovacoesPendentes() {
       e.tipo AS tipo_espaco,
       e.capacidade,
       e.ativo AS espaco_ativo,
-      u.nome AS solicitante
+      COALESCE(u.nome, se.nome) AS solicitante
     FROM sgec.reserva r
     JOIN sgec.espaco e ON e.id = r.espaco_id
-    JOIN sgec.usuario u ON u.id = r.solicitante_id
+    LEFT JOIN sgec.usuario u ON u.id = r.solicitante_id
+    LEFT JOIN sgec.solicitante_externo se
+      ON se.id = r.solicitante_externo_id
     WHERE r.status = 'PENDENTE'
     ORDER BY r.criado_em DESC, r.id DESC
   `);
@@ -245,23 +248,27 @@ export async function decidirReserva(
       return await falhar(client, 409, "Esta reserva já foi analisada.");
     }
 
-    // Envia notificação para o solicitante.
-    const aprovada = decisao === "APROVADA";
+    // Envia notificação somente se o solicitante possuir conta interna.
+    if (reserva.solicitante_id !== null) {
+      const aprovada = decisao === "APROVADA";
 
-    await criarNotificacaoInterna(
-      {
-        usuarioId: reserva.solicitante_id,
-        reservaId: reserva.id,
-        titulo: aprovada ? "Reserva aprovada" : "Reserva recusada",
-        mensagem: aprovada
-          ? `Sua reserva #${reserva.id} foi aprovada.`
-          : `Sua reserva #${reserva.id} foi recusada.${
-              justificativaFinal ? ` Justificativa: ${justificativaFinal}` : ""
-            }`,
-        tipo: aprovada ? "SUCESSO" : "ALERTA",
-      },
-      client,
-    );
+      await criarNotificacaoInterna(
+        {
+          usuarioId: reserva.solicitante_id,
+          reservaId: reserva.id,
+          titulo: aprovada ? "Reserva aprovada" : "Reserva recusada",
+          mensagem: aprovada
+            ? `Sua reserva #${reserva.id} foi aprovada.`
+            : `Sua reserva #${reserva.id} foi recusada.${
+                justificativaFinal
+                  ? ` Justificativa: ${justificativaFinal}`
+                  : ""
+              }`,
+          tipo: aprovada ? "SUCESSO" : "ALERTA",
+        },
+        client,
+      );
+    }
 
     await client.query("COMMIT");
 
