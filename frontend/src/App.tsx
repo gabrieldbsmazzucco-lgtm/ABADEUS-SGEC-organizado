@@ -3477,7 +3477,15 @@ function ModalAcaoSGEC({
 // MEUS AGENDAMENTOS E COMPONENTES DE RESERVA
 // ============================================================================
 
-function MyBookings({ go, token }: { go: (s: Screen) => void; token: string }) {
+function MyBookings({
+  go,
+  token,
+  perfil,
+}: {
+  go: (s: Screen) => void;
+  token: string;
+  perfil: Perfil;
+}) {
   const [reservas, setReservas] = useState<MinhaReserva[]>([]);
   const [filtro, setFiltro] = useState("todos");
   const [carregando, setCarregando] = useState(true);
@@ -3578,7 +3586,12 @@ function MyBookings({ go, token }: { go: (s: Screen) => void; token: string }) {
         title="Meus agendamentos"
         text="Acompanhe suas solicitações e reservas confirmadas."
         actions={
-          <Button icon="plus" onClick={() => go("reservar")}>
+          <Button
+            icon="plus"
+            onClick={() =>
+              go(perfil === "RECEPCAO" ? "reservar-recepcao" : "reservar")
+            }
+          >
             Nova reserva
           </Button>
         }
@@ -6363,7 +6376,13 @@ export default function App() {
       <Reserve go={navegar} token={session.access_token} modoRecepcao={true} />
     );
   else if (telaAtual === "agendamentos")
-    content = <MyBookings go={navegar} token={session.access_token} />;
+    content = (
+      <MyBookings
+        go={navegar}
+        token={session.access_token}
+        perfil={usuario.perfil}
+      />
+    );
   else if (telaAtual === "gerenciar")
     content = <Manage token={session.access_token} />;
   else if (telaAtual === "aprovacoes")
